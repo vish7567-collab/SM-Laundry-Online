@@ -4357,15 +4357,27 @@ async function renderRateSettings() {
         }
 
         function generateOrderId() {
+            // Normalize legacy numeric IDs so a leading zero is not lost.
             const now = new Date();
             const datePrefix = `${String(now.getDate()).padStart(2, '0')}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getFullYear()).slice(-2)}`;
-            const todayOrders = orders.filter(o => o.id && String(o.id).startsWith(datePrefix));
+            const used = new Set();
             let maxSeq = 0;
-            todayOrders.forEach(o => {
-                const seq = parseInt(String(o.id).replace(datePrefix, ''), 10);
-                if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
+            (Array.isArray(orders) ? orders : []).forEach(order => {
+                const raw = String(order?.id ?? '').trim();
+                if (!raw) return;
+                const normalized = raw.padStart(9, '0');
+                used.add(normalized);
+                if (normalized.startsWith(datePrefix)) {
+                    const suffix = Number(normalized.slice(datePrefix.length));
+                    if (Number.isInteger(suffix) && suffix > maxSeq) maxSeq = suffix;
+                }
             });
-            return `${datePrefix}${String(maxSeq + 1).padStart(3, '0')}`;
+            let candidate = '';
+            do {
+                maxSeq += 1;
+                candidate = datePrefix + String(maxSeq).padStart(3, '0');
+            } while (used.has(candidate));
+            return candidate;
         }
 
         function getSelectedEditServiceTypes() {
@@ -4544,10 +4556,17 @@ async function renderRateSettings() {
             if(!response.ok) throw new Error('ഡാറ്റാബേസ് സ്ഥിരീകരിക്കാൻ കഴിഞ്ഞില്ല (HTTP '+response.status+')');
             const list=JSON.parse(raw);
             if(!Array.isArray(list)) throw new Error('ഓർഡർ ലിസ്റ്റ് ലഭിച്ചില്ല');
-            const saved=list.find(o=>String(o.id)===String(id));
-            if(!saved) return false;
-            const expectedName = expected && expected.name != null ? String(expected.name).trim() : '';
-            return !!expectedName && String(saved.name == null ? '' : saved.name).trim() === expectedName;
+            const candidates=list.filter(o=>String(o.id).padStart(9,'0')===String(id).padStart(9,'0'));
+            if(!candidates.length) return false;
+            const norm=value=>String(value==null?'':value).trim().toLowerCase();
+            const expectedName=norm(expected?.name), expectedPhone=norm(expected?.phone);
+            const expectedCount=Number(expected?.count||0), expectedAmount=Number(expected?.amount||0);
+            // Legacy duplicate IDs exist: verify the matching customer/order, not the first ID hit.
+            return candidates.some(saved=>expectedName && norm(saved.name)===expectedName &&
+                (!expectedPhone || norm(saved.phone)===expectedPhone) &&
+                Number(saved.count||0)===expectedCount &&
+                Math.abs(Number(saved.amount||0)-expectedAmount)<0.001 &&
+                norm(saved.service)===norm(expected?.service));
         }
 
         async function saveEditedOrder() {
