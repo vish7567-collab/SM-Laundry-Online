@@ -164,19 +164,39 @@ if(a==='addBulkCollection'||a==='addReconciliation'||a==='updateReconciliation')
 }
 // Fast and idempotent order save/update paths. Search only the ID column, not the full Orders sheet.
 if(a==='newOrder'){
-  const id=String(d.id||'');
+  const id=String(d.id||'').trim();
   if(!id||!d.name)return out({result:'error',message:'Order ID and customer name are required'});
-  const sh=sheet('Orders'), lastCol=sh.getLastColumn();
-  const headers=sh.getRange(1,1,1,lastCol).getValues()[0].map(String), idCol=headers.indexOf('id')+1;
-  if(idCol<1)throw new Error('Orders sheet is missing id column');
-  const existingCell=sh.getRange(2,idCol,Math.max(sh.getLastRow()-1,1),1).createTextFinder(id).matchEntireCell(true).findNext();
-  if(existingCell)return out({result:'success',message:'Order already saved',id:id,duplicate:true});
-  const isoDate=normalizeOrderIsoDate(d.isoDate||d.date), displayDate=normalizeOrderDisplayDate(isoDate), time=normalizeOrderTime(d.time);
-  const order={id:id,date:displayDate,isoDate:isoDate,time:time,name:d.name,phone:d.phone||'',count:Number(d.count||0),service:d.service||'',items:JSON.stringify(d.items||[]),extraCharge:Number(d.extraCharge||0),collection:0,details:d.details||d.detail||'',amount:Number(d.amount||0),status:d.status||'Pending',created_at:now};
-  const row=sh.getLastRow()+1;
-  sh.getRange(row,1,1,headers.length).setValues([headers.map(k=>order[k]===undefined?'':order[k])]);
-  writeOrderDateFields(sh,row,isoDate,displayDate,time);
-  return out({result:'success',message:'Order saved',id:id});
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))return out({result:'error',message:'Order save is busy. Please try again.'});
+  try {
+    const sh=sheet('Orders'), lastCol=sh.getLastColumn();
+    const headers=sh.getRange(1,1,1,lastCol).getValues()[0].map(String), idCol=headers.indexOf('id')+1;
+    if(idCol<1)throw new Error('Orders sheet is missing id column');
+    const lastRow=sh.getLastRow();
+    if(lastRow>1){
+      const matches=sh.getRange(2,idCol,lastRow-1,1).createTextFinder(id).matchEntireCell(true).findAll()||[];
+      if(matches.length){
+        const nameCol=headers.indexOf('name')+1, phoneCol=headers.indexOf('phone')+1;
+        const amountCol=headers.indexOf('amount')+1, serviceCol=headers.indexOf('service')+1;
+        const same=matches.some(cell=>{
+          const v=sh.getRange(cell.getRow(),1,1,lastCol).getValues()[0];
+          return String(v[nameCol-1]||'').trim().toLowerCase()===String(d.name||'').trim().toLowerCase()
+            && String(v[phoneCol-1]||'')===String(d.phone||'')
+            && String(v[serviceCol-1]||'').trim().toLowerCase()===String(d.service||'').trim().toLowerCase()
+            && Math.abs(Number(v[amountCol-1]||0)-Number(d.amount||0))<0.001;
+        });
+        if(same)return out({result:'success',message:'Order already saved',id:id,duplicate:true});
+        return out({result:'error',message:'Duplicate Order ID conflict. Generate a new Order ID and retry.'});
+      }
+    }
+    const isoDate=normalizeOrderIsoDate(d.isoDate||d.date), displayDate=normalizeOrderDisplayDate(isoDate), time=normalizeOrderTime(d.time);
+    const order={id:id,date:displayDate,isoDate:isoDate,time:time,name:d.name,phone:d.phone||'',count:Number(d.count||0),service:d.service||'',items:JSON.stringify(d.items||[]),extraCharge:Number(d.extraCharge||0),collection:0,details:d.details||d.detail||'',amount:Number(d.amount||0),status:d.status||'Pending',created_at:now};
+    const row=sh.getLastRow()+1;
+    sh.getRange(row,1,1,headers.length).setValues([headers.map(k=>order[k]===undefined?'':order[k])]);
+    sh.getRange(row,idCol).setNumberFormat('@').setValue(id);
+    writeOrderDateFields(sh,row,isoDate,displayDate,time);
+    return out({result:'success',message:'Order saved',id:id});
+  } finally { lock.releaseLock(); }
 }
 if(a===''||a==='saveOrder'||a==='editOrder'){
   const id=String(d.id||'');
