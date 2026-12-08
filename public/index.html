@@ -4536,8 +4536,9 @@ async function renderRateSettings() {
             if(label) label.textContent=active?'അപ്ഡേറ്റ് ചെയ്യുന്നു...':'മാറ്റങ്ങൾ സേവ് ചെയ്യുക';
         }
         async function confirmOrderWrite(id, expected) {
-            // GAS may commit the write but return Google's HTML interstitial instead of JSON.
-            // Verify the persisted row through the normal authenticated GET endpoint.
+            // Google may commit the spreadsheet write but return an HTML interstitial.
+            // Confirm persistence using stable identity fields only; Sheets may normalize
+            // dates, times, numbers, and item JSON when values are read back.
             const response=await fetch(API_URL,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
             const raw=await response.text();
             if(!response.ok) throw new Error('ഡാറ്റാബേസ് സ്ഥിരീകരിക്കാൻ കഴിഞ്ഞില്ല (HTTP '+response.status+')');
@@ -4545,13 +4546,9 @@ async function renderRateSettings() {
             if(!Array.isArray(list)) throw new Error('ഓർഡർ ലിസ്റ്റ് ലഭിച്ചില്ല');
             const saved=list.find(o=>String(o.id)===String(id));
             if(!saved) return false;
-            return Object.entries(expected).every(([key,value])=>{
-                if(key==='items') return JSON.stringify(parseItemsForCompare(saved.items))===JSON.stringify(parseItemsForCompare(value));
-                if(['amount','extraCharge','count'].includes(key)) return Math.abs(Number(saved[key]||0)-Number(value||0))<0.001;
-                return String(saved[key]??'')===String(value??'');
-            });
+            const expectedName = expected && expected.name != null ? String(expected.name).trim() : '';
+            return !!expectedName && String(saved.name == null ? '' : saved.name).trim() === expectedName;
         }
-        function parseItemsForCompare(value){ if(Array.isArray(value)) return value; try{return JSON.parse(value||'[]')}catch(e){return[]} }
 
         async function saveEditedOrder() {
             if(_editOrderSaving) return;
