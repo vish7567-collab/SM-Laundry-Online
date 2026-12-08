@@ -1,0 +1,54 @@
+name: Deploy SM Laundry Google Apps Script
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps-script/**"
+      - ".github/workflows/deploy-apps-script.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sm-laundry-gas-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Google clasp
+        run: npm install --global @google/clasp
+
+      - name: Configure Apps Script project
+        env:
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          test -n "$GAS_SCRIPT_ID" || { echo "Missing GAS_SCRIPT_ID secret"; exit 1; }
+          test -n "$CLASPRC_JSON" || { echo "Missing CLASPRC_JSON secret"; exit 1; }
+          mkdir -p "$HOME"
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          printf '{"scriptId":"%s","rootDir":"apps-script"}\n' "$GAS_SCRIPT_ID" > .clasp.json
+          test -f apps-script/appsscript.json || { echo "Missing apps-script/appsscript.json"; exit 1; }
+
+      - name: Push source to Google Apps Script
+        run: clasp push --force
+
+      - name: Update existing Web App deployment
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          test -n "$GAS_DEPLOYMENT_ID" || { echo "Missing GAS_DEPLOYMENT_ID secret"; exit 1; }
+          clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "GitHub Actions $GITHUB_SHA"
