@@ -5019,7 +5019,7 @@ async function renderRateSettings() {
                 const orderAmount = parseFloat(order.amount) || 0;
                 const extraCharge = parseFloat(order.extraCharge) || 0;
                 const deliveryTotal = orderAmount + extraCharge;
-                const checked = collection > 0;
+                const checked = String(order.status || '').toLowerCase() === 'delivered';
                 tr.innerHTML = `
                     <td class="font-mono font-black text-blue-600">${order.id||''}</td>
                     <td><div class="font-extrabold text-slate-800">${order.name||''}</div><div class="text-xs text-slate-400">${order.phone||''}</div></td>
@@ -5086,15 +5086,13 @@ async function renderRateSettings() {
                 orders=orders.map(order=>{
                     const u=updateMap.get(String(order.id));
                     if(!u) return order;
-                    const total=(Number(order.amount)||0)+(Number(order.extraCharge)||0);
-                    return {...order, collection:u.delivered?total:0, status:u.delivered?'Delivered':order.status};
+                    return {...order, status:u.delivered?'Delivered':order.status};
                 });
                 if(Array.isArray(proFilteredOrders)){
                     proFilteredOrders=proFilteredOrders.map(order=>{
                         const u=updateMap.get(String(order.id));
                         if(!u) return order;
-                        const total=(Number(order.amount)||0)+(Number(order.extraCharge)||0);
-                        return {...order, collection:u.delivered?total:0, status:u.delivered?'Delivered':order.status};
+                        return {...order, status:u.delivered?'Delivered':order.status};
                     });
                 }
                 renderDeliveryList();
