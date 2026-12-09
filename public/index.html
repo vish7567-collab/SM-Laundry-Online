@@ -4885,7 +4885,12 @@ async function renderRateSettings() {
         function renderReconciliationList(){
             const tbody=document.getElementById('reconciliationTableBody');
             if(!tbody) return;
-            const delivered=orders.filter(o=>['completed','delivered','part bill'].includes(String(o.status||'').trim().toLowerCase()) && (parseFloat(o.collection)||0)>0 && String(o.status||'').trim().toLowerCase()!=='payment completed')
+            const delivered=orders.map(o=>{
+                const bill=(parseFloat(o.amount)||0)+(parseFloat(o.extraCharge)||0);
+                const paidRaw=o.received_total ?? o.received_amount ?? o.collection ?? 0;
+                const paid=Math.max(0,parseFloat(paidRaw)||0);
+                return {...o,billAmount:bill,paidAmount:paid,balance:Math.max(0,bill-paid)};
+            }).filter(o=>['delivered','part bill'].includes(String(o.status||'').trim().toLowerCase()) && o.balance>0.009)
                 .filter(o=>!reconciliationSearchQuery || [o.id,o.name,o.phone].some(v=>String(v||'').toLowerCase().includes(reconciliationSearchQuery)))
                 .sort((a,b)=>String(b.isoDate||b.date||'').localeCompare(String(a.isoDate||a.date||'')) || String(b.id||'').localeCompare(String(a.id||''),undefined,{numeric:true}));
             const summary=document.getElementById('reconciliationSummary');
@@ -4964,12 +4969,11 @@ async function renderRateSettings() {
             const tbody=document.getElementById('billPendingTableBody'); if(!tbody)return;
             const rows=(Array.isArray(orders)?orders:[]).map(o=>{
                 const bill=(parseFloat(o.amount)||0)+(parseFloat(o.extraCharge)||0);
-                // Prefer the aggregate received total from Collections; retain
-                // compatibility with older order records using received_amount/collection.
-                const paidRaw = o.received_total ?? o.received_amount ?? o.collection ?? 0;
-                const paid = Math.max(0, parseFloat(paidRaw)||0);
+                // Use the same outstanding-balance calculation as Payment Update.
+                const paidRaw=o.received_total ?? o.received_amount ?? o.collection ?? 0;
+                const paid=Math.max(0,parseFloat(paidRaw)||0);
                 return {...o,billAmount:bill,paidAmount:paid,balance:Math.max(0,bill-paid)};
-            }).filter(o=>String(o.status||'').trim().toLowerCase()==='delivered' && o.balance>0.009)
+            }).filter(o=>['delivered','part bill'].includes(String(o.status||'').trim().toLowerCase()) && o.balance>0.009)
               .filter(o=>!billPendingSearchQuery || [o.id,o.name,o.phone].some(v=>String(v||'').toLowerCase().includes(billPendingSearchQuery)))
               .sort((a,b)=>String(b.isoDate||b.date||'').localeCompare(String(a.isoDate||a.date||'')));
             const total=rows.reduce((sum,o)=>sum+o.balance,0);
