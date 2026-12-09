@@ -149,7 +149,12 @@ if(a==='addBulkCollection'||a==='addReconciliation'||a==='updateReconciliation')
   if(a!=='addBulkCollection'){
     order=findOrder(d.id);
     if(!order) return out({result:'error',message:'Order not found'});
-    if(!['Completed','Delivered','Part Bill'].includes(String(order.status||'')) || Number(order.collection||0)<=0) return out({result:'error',message:'Only completed/delivered orders can receive reconciliation collections.'});
+    const orderStatus=String(order.status||'').trim().toLowerCase();
+    if(!['completed','delivered','part bill'].includes(orderStatus)) return out({result:'error',message:'Only completed or delivered orders can receive reconciliation collections.'});
+    const alreadyPaid=rows('Collections').filter(c=>String(c.order_id)===String(order.id)).reduce((sum,c)=>sum+Number(c.received_amount||0),0);
+    const billAmount=Number(order.amount||0)+Number(order.extraCharge||0);
+    if(alreadyPaid>=billAmount-0.009) return out({result:'error',message:'This order is already fully paid.'});
+    if(amount>billAmount-alreadyPaid+0.009) return out({result:'error',message:'Collection amount exceeds the outstanding balance.'});
     phone=phone||String(order.phone||'');
   }
   if(!phone) return out({result:'error',message:'Phone number required'});
