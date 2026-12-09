@@ -92,7 +92,15 @@ function auth(t){return !!t&&!!CacheService.getScriptCache().get('sess_'+t)}func
 function uid(){return Utilities.getUuid()}function sheet(n){const s=db().getSheetByName(n);if(!s)throw new Error('Missing sheet '+n+'; run setupDatabase().');return s}
 function rows(n){const sh=sheet(n),v=sh.getDataRange().getValues();if(v.length<2)return[];const h=v[0].map(String);return v.slice(1).filter(r=>r.some(x=>x!==''&&x!==null)).map(r=>{let o={};h.forEach((k,i)=>o[k]=r[i]);return o;});}
 function save(n,o,key){const sh=sheet(n),v=sh.getDataRange().getValues(),h=v[0].map(String),idx=h.indexOf(key),id=String(o[key]||'');for(let i=1;i<v.length;i++){if(String(v[i][idx])===id){h.forEach((k,j)=>{if(o[k]!==undefined)sh.getRange(i+1,j+1).setValue(o[k]);});return;}}sh.appendRow(h.map(k=>o[k]===undefined?'':o[k]));}
-function routeGet(a,p){if(a==='sessionCheck')return out({result:'success',message:'Session active'});if(a==='listInstitutions')return out({result:'success',records:rows('Institutions').filter(x=>x.status==='Active').sort((x,y)=>String(x.institution_name).localeCompare(String(y.institution_name)))});if(a==='getInstitutionMobile'){let x=rows('Institutions').find(x=>x.institution_name===p.name);return out({result:'success',mobile_number:x?x.mobile_number:''});}if(a==='listRates'){let r=rows('Rates');if(p.service_type)r=r.filter(x=>x.service_type===p.service_type);return out({result:'success',records:r});}if(a==='dcbReport')return out(dcb(p.phone));if(a==='institutionDailyItemReport')return out(institutionReport(p));if(a==='listOrders'||a==='orders'){
+function routeGet(a,p){if(a==='verifyOrder'){
+  const id=String(p.id||'').trim(), sh=sheet('Orders'), lastRow=sh.getLastRow(), lastCol=sh.getLastColumn();
+  if(!id||lastRow<2)return out({result:'success',records:[]});
+  const headers=sh.getRange(1,1,1,lastCol).getValues()[0].map(String), idCol=headers.indexOf('id')+1;
+  if(idCol<1)return out({result:'error',message:'Orders sheet is missing id column'});
+  const ids=sh.getRange(2,idCol,lastRow-1,1).getDisplayValues(), records=[];
+  for(let i=0;i<ids.length;i++){if(String(ids[i][0]).trim()===id){const v=sh.getRange(i+2,1,1,lastCol).getValues()[0],o={};headers.forEach((h,j)=>o[h]=v[j]);records.push(o);}}
+  return out({result:'success',records:records});
+}if(a==='sessionCheck')return out({result:'success',message:'Session active'});if(a==='listInstitutions')return out({result:'success',records:rows('Institutions').filter(x=>x.status==='Active').sort((x,y)=>String(x.institution_name).localeCompare(String(y.institution_name)))});if(a==='getInstitutionMobile'){let x=rows('Institutions').find(x=>x.institution_name===p.name);return out({result:'success',mobile_number:x?x.mobile_number:''});}if(a==='listRates'){let r=rows('Rates');if(p.service_type)r=r.filter(x=>x.service_type===p.service_type);return out({result:'success',records:r});}if(a==='dcbReport')return out(dcb(p.phone));if(a==='institutionDailyItemReport')return out(institutionReport(p));if(a==='listOrders'||a==='orders'){
   // Aggregate all collections once rather than filtering the entire collection sheet per order.
   const cs=rows('Collections'); const byOrder={};
   cs.forEach(c=>{const key=String(c.order_id); if(!byOrder[key])byOrder[key]=[]; byOrder[key].push(c);});
@@ -167,24 +175,23 @@ if(a==='newOrder'){
   const id=String(d.id||'').trim();
   if(!id||!d.name)return out({result:'error',message:'Order ID and customer name are required'});
   const lock=LockService.getScriptLock();
-  if(!lock.tryLock(15000))return out({result:'error',message:'Order save is busy. Please try again.'});
+  if(!lock.tryLock(3000))return out({result:'error',message:'Order save is busy. Please try again.'});
   try {
     const sh=sheet('Orders'), lastCol=sh.getLastColumn();
     const headers=sh.getRange(1,1,1,lastCol).getValues()[0].map(String), idCol=headers.indexOf('id')+1;
     if(idCol<1)throw new Error('Orders sheet is missing id column');
     const lastRow=sh.getLastRow();
     if(lastRow>1){
-      const matches=sh.getRange(2,idCol,lastRow-1,1).createTextFinder(id).matchEntireCell(true).findAll()||[];
-      if(matches.length){
-        const nameCol=headers.indexOf('name')+1, phoneCol=headers.indexOf('phone')+1;
-        const amountCol=headers.indexOf('amount')+1, serviceCol=headers.indexOf('service')+1;
-        const same=matches.some(cell=>{
-          const v=sh.getRange(cell.getRow(),1,1,lastCol).getValues()[0];
-          return String(v[nameCol-1]||'').trim().toLowerCase()===String(d.name||'').trim().toLowerCase()
-            && String(v[phoneCol-1]||'')===String(d.phone||'')
-            && String(v[serviceCol-1]||'').trim().toLowerCase()===String(d.service||'').trim().toLowerCase()
-            && Math.abs(Number(v[amountCol-1]||0)-Number(d.amount||0))<0.001;
-        });
+      const ids=sh.getRange(2,idCol,lastRow-1,1).getDisplayValues();
+      const nameCol=headers.indexOf('name')+1, phoneCol=headers.indexOf('phone')+1;
+      const amountCol=headers.indexOf('amount')+1, serviceCol=headers.indexOf('service')+1;
+      for(let i=0;i<ids.length;i++){
+        if(String(ids[i][0]).trim()!==id)continue;
+        const v=sh.getRange(i+2,1,1,lastCol).getValues()[0];
+        const same=String(v[nameCol-1]||'').trim().toLowerCase()===String(d.name||'').trim().toLowerCase()
+          && String(v[phoneCol-1]||'')===String(d.phone||'')
+          && String(v[serviceCol-1]||'').trim().toLowerCase()===String(d.service||'').trim().toLowerCase()
+          && Math.abs(Number(v[amountCol-1]||0)-Number(d.amount||0))<0.001;
         if(same)return out({result:'success',message:'Order already saved',id:id,duplicate:true});
         return out({result:'error',message:'Duplicate Order ID conflict. Generate a new Order ID and retry.'});
       }
@@ -192,9 +199,8 @@ if(a==='newOrder'){
     const isoDate=normalizeOrderIsoDate(d.isoDate||d.date), displayDate=normalizeOrderDisplayDate(isoDate), time=normalizeOrderTime(d.time);
     const order={id:id,date:displayDate,isoDate:isoDate,time:time,name:d.name,phone:d.phone||'',count:Number(d.count||0),service:d.service||'',items:JSON.stringify(d.items||[]),extraCharge:Number(d.extraCharge||0),collection:0,details:d.details||d.detail||'',amount:Number(d.amount||0),status:d.status||'Pending',created_at:now};
     const row=sh.getLastRow()+1;
+    sh.getRange(row,1,1,4).setNumberFormat('@');
     sh.getRange(row,1,1,headers.length).setValues([headers.map(k=>order[k]===undefined?'':order[k])]);
-    sh.getRange(row,idCol).setNumberFormat('@').setValue(id);
-    writeOrderDateFields(sh,row,isoDate,displayDate,time);
     return out({result:'success',message:'Order saved',id:id});
   } finally { lock.releaseLock(); }
 }
