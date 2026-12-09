@@ -4551,12 +4551,14 @@ async function renderRateSettings() {
             // Google may commit the spreadsheet write but return an HTML interstitial.
             // Confirm persistence using stable identity fields only; Sheets may normalize
             // dates, times, numbers, and item JSON when values are read back.
-            const response=await fetch(API_URL,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+            const verifyUrl=new URL(API_URL,window.location.origin);
+            verifyUrl.searchParams.set('action','verifyOrder');
+            verifyUrl.searchParams.set('id',String(id));
+            const response=await fetch(verifyUrl.toString(),{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
             const raw=await response.text();
             if(!response.ok) throw new Error('ഡാറ്റാബേസ് സ്ഥിരീകരിക്കാൻ കഴിഞ്ഞില്ല (HTTP '+response.status+')');
-            const list=JSON.parse(raw);
-            if(!Array.isArray(list)) throw new Error('ഓർഡർ ലിസ്റ്റ് ലഭിച്ചില്ല');
-            const candidates=list.filter(o=>String(o.id).padStart(9,'0')===String(id).padStart(9,'0'));
+            const result=JSON.parse(raw);
+            const candidates=Array.isArray(result?.records)?result.records:[];
             if(!candidates.length) return false;
             const norm=value=>String(value==null?'':value).trim().toLowerCase();
             const expectedName=norm(expected?.name), expectedPhone=norm(expected?.phone);
